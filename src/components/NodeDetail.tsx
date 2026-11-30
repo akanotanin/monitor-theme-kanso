@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Country, deployed, offlineSeconds } from "@/components/NodeCard"
 import { api, type Node } from "@/lib/api"
 import {
-  axisBytes, axisTop, bytes, despike, cpuName, osName, rate, uptime,
+  axisBytes, axisTop, baseOf, bytes, despike, cpuName, osName, rate, uptime,
 } from "@/lib/format"
 import { rangesFor } from "@/lib/ranges"
 
@@ -522,7 +522,8 @@ export function NodeDetail({ node, historyDays }: {
             ——「没有这个值」本来就不该占格子。 */}
         {/* 连接数只在这一帧真的带着两个数时出现（老 hub / 形状漂移都是 null）。 */}
         <Fact label="TCP / UDP 连接" value={m && m.tcp !== null && m.udp !== null ? `${m.tcp} / ${m.udp}` : null} />
-        <Fact label="今日流量" value={node.day_rx || node.day_tx || m ? `↓ ${bytes(node.day_rx)} · ↑ ${bytes(node.day_tx)}` : null} />
+        {/* 今日流量是**这台机器自己的流量**，按商家进制写（hub 1.6.0 的 `traffic_base`）。 */}
+        <Fact label="今日流量" value={node.day_rx || node.day_tx || m ? `↓ ${bytes(node.day_rx, undefined, baseOf(node))} · ↑ ${bytes(node.day_tx, undefined, baseOf(node))}` : null} />
         {/* 最后一格是「在线时间」：取代原先标题行上那枚状态徽章。它顶掉的是「续费」
             那一格——公开页的访客关心这台机器还活着多久，价格与到期在后台看。 */}
         <Fact label="在线时间" value={onlineFor(node)} />

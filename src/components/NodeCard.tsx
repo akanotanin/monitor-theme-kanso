@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Meter } from "@/components/Meter"
 import type { Node } from "@/lib/api"
-import { CYCLE_SHORT, FOREVER, bytes, daysUntil, money, osName, pair, percent, rate, uptime } from "@/lib/format"
+import { CYCLE_SHORT, FOREVER, baseOf, bytes, daysUntil, money, osName, pair, percent, rate, uptime } from "@/lib/format"
 import { remarkChips, type RemarkChip } from "@/lib/notes"
 
 /**
@@ -229,9 +229,12 @@ export function RemarkChips({ chips }: { chips: RemarkChip[] }) {
 // Traffic uses the plan's own counting rule, so the bar matches the quota the
 // node is billed against.
 function trafficFoot(node: Node) {
+  // 节点自己的流量按商家进制写（hub 1.6.0 的 `traffic_base`），数字才与商家后台一致；
+  // 百分比与进度条不受影响（额度字节本身已是商家算法换算过的）。
+  const base = baseOf(node)
   return node.traffic_limit > 0
-    ? pair(monthUsage(node), node.traffic_limit)
-    : `${bytes(monthUsage(node))} / ${FOREVER}`
+    ? pair(monthUsage(node), node.traffic_limit, base)
+    : `${bytes(monthUsage(node), undefined, base)} / ${FOREVER}`
 }
 
 /**
@@ -381,8 +384,8 @@ export function NodeCard({ node, onOpen, onWarm }: {
               aria-label="上传 / 下载"
               className="min-w-0"
               title={m
-                ? `上传 ${rate(m.net_tx)} · 累计 ${bytes(totalTx)}\n下载 ${rate(m.net_rx)} · 累计 ${bytes(totalRx)}`
-                : `累计 ${bytes(totalTx)} / ${bytes(totalRx)}`}
+                ? `上传 ${rate(m.net_tx)} · 累计 ${bytes(totalTx, undefined, baseOf(node))}\n下载 ${rate(m.net_rx)} · 累计 ${bytes(totalRx, undefined, baseOf(node))}`
+                : `累计 ${bytes(totalTx, undefined, baseOf(node))} / ${bytes(totalRx, undefined, baseOf(node))}`}
             >
               {/* 数值 13px（与左边读数同档）+ 单位 10px 灰：这格没有表名、也没有条，靠这一档
                   把「649 B/s」拉回读数区那一层，而不是读成两行备注；行高 16 / 18 分别对住

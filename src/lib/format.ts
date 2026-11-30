@@ -1,6 +1,14 @@
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"]
 
-const unitOf = (n: number) => Math.min(Math.floor(Math.log(n) / Math.log(1024)), UNITS.length - 1)
+const unitOf = (n: number, base = 1024) => Math.min(Math.floor(Math.log(n) / Math.log(base)), UNITS.length - 1)
+
+/**
+ * How the node's provider counts a GB (the hub's `traffic_base`, hub 1.6.0+):
+ * 1000 for one counting in thousands, else 1024, which is also what a hub
+ * predating the field means. Only the node's own traffic is written in it;
+ * rates, memory and disk, and totals across nodes stay 1024-based.
+ */
+export const baseOf = (node: { traffic_base?: number }) => (node.traffic_base === 1000 ? 1000 : 1024)
 
 /**
  * 1024-based, as VPS dashboards and `df` report bytes, but labelled MB/GB the way
@@ -11,21 +19,24 @@ const unitOf = (n: number) => Math.min(Math.floor(Math.log(n) / Math.log(1024)),
  * card's lines in an ellipsis on a four-column grid; a pair sharing a unit
  * recovers them through pair() below.
  */
-export function bytes(n: number, digits?: number): string {
+export function bytes(n: number, digits?: number, base = 1024): string {
   // `< 1` rather than `< 0`: a fraction of a byte puts `unitOf` at -1 and prints
   // "512 undefined".
   if (!n || n < 1) return "0 B"
-  let i = unitOf(n)
-  let v = n / 1024 ** i
+  // 千进制（`base = 1000`，hub 1.6.0 的 `traffic_base`）下「一档」是 1000 而不是 1024；
+  // 其余口径（三位有效数字、B 档整数、进位）完全一致，只把底数换掉。
+  const b = base === 1000 ? 1000 : 1024
+  let i = unitOf(n, b)
+  let v = n / b ** i
   /** 小数位：B 档永远是整数，其余按三位有效数字（digits 可覆盖）。 */
   const places = () => (i === 0 ? 0 : (digits ?? (v >= 100 ? 0 : v >= 10 ? 1 : 2)))
   // ★进位（2026-11-09 补）：四舍五入把数值顶到 1024 时必须升一档，否则 1023.6 B 会印成
   //   「1024 B」、1048575 B 会印成「1024 KB」—— 数值与单位对不上，也违背本函数「三位有效
   //   数字」的口径。pair() 与 rate() 早就有这一步，pair 的注释还写着「与 bytes() 同一条
   //   进位规则」，而 bytes() 自己一直没跟上。
-  if (i < UNITS.length - 1 && Number(v.toFixed(places())) >= 1024) {
+  if (i < UNITS.length - 1 && Number(v.toFixed(places())) >= b) {
     i += 1
-    v = n / 1024 ** i
+    v = n / b ** i
   }
   return `${v.toFixed(places())} ${UNITS[i]}`
 }
@@ -39,19 +50,21 @@ export function bytes(n: number, digits?: number): string {
  * ★与 bytes() 同一条进位规则（2026-11-07，与 jikasei 1.36.1 / rakugaki 1.22.1 同轮）：
  *   四舍五入顶到 1024 时要升一档，否则会印出「1024 / 1024 B」这种数值与单位对不上的坏数。
  */
-export function pair(used: number, total: number): string {
+export function pair(used: number, total: number, base = 1024): string {
   // `< 1` 而不是 `> 0`：与 bytes()/rate() 同一条底线 —— 两侧都落在亚字节档时 unitOf 给 -1，
   // 上面那串会印出「256.00 / 512.00 undefined」（2026-10-15 审出来，同款坑防过一次）。
-  const unit = used >= 1 && total >= 1 && unitOf(used) === unitOf(total) ? unitOf(total) : -1
+  // `base` 与 bytes() 同一个入口：节点自己的流量按商家进制写（hub 1.6.0 的 `baseOf`）。
+  const b = base === 1000 ? 1000 : 1024
+  const unit = used >= 1 && total >= 1 && unitOf(used, b) === unitOf(total, b) ? unitOf(total, b) : -1
   if (unit >= 0) {
-    const f = (n: number, power: number) => (n / 1024 ** power).toFixed(power === 0 ? 0 : 2)
-    if (Number(f(total, unit)) >= 1024 && unit < UNITS.length - 1) {
+    const f = (n: number, power: number) => (n / b ** power).toFixed(power === 0 ? 0 : 2)
+    if (Number(f(total, unit)) >= b && unit < UNITS.length - 1) {
       const next = unit + 1
       return `${f(used, next)} / ${f(total, next)} ${UNITS[next]}`
     }
     return `${f(used, unit)} / ${f(total, unit)} ${UNITS[unit]}`
   }
-  return `${bytes(used)} / ${bytes(total)}`
+  return `${bytes(used, undefined, b)} / ${bytes(total, undefined, b)}`
 }
 
 /**

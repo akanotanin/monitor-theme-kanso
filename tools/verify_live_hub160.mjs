@@ -1,10 +1,9 @@
-// 现网（probe.umaru.sh，hub 1.6.0，现役 kanso 1.10.0）的部署后验收：
-// 卡片刻度、页脚署名是否仍是隐藏态、控制台有无异常、桌面/手机两个视口截图。
-// 只读断言：不点任何会改设置的按钮。
+// 部署后验收（任意一台装了本主题的 hub 公开页）：卡片刻度、页脚署名是否仍是隐藏态、
+// 控制台有无异常、桌面 / 手机两个视口截图。只读断言：不点任何会改设置的按钮。
 //
-// 用法：node tools/verify_live_hub160.mjs [截图目录=shots/hub160-live] [URL=https://probe.umaru.sh/]
-//   ★只对 **hub 自己的公开页** 有意义（probe.umaru.sh）。komari.im 的根路径现在是 cyber-probe 静态站、
-//     根本不渲染主题卡片，拿它跑会得到「0 张卡片」的假红。
+// 用法：node tools/verify_live_hub160.mjs [截图目录=shots/hub160-live] [URL=https://<你的站点>/]
+//   URL 必填（没有默认值）：本文件是主题仓库的一部分，不写死任何具体站点。
+//   若站点根路径由别的静态页占用（不渲染主题卡片），会得到「0 张卡片」—— 那是地址给错了，不是主题坏了。
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,7 +11,11 @@ import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const OUT = process.argv[2] || 'shots/hub160-live'
-const URL_ = process.argv[3] || 'https://probe.umaru.sh/'
+const URL_ = process.argv[3] || ''
+if (!URL_) {
+  console.error('用法：node tools/verify_live_hub160.mjs [截图目录] <站点 URL>')
+  process.exit(2)
+}
 mkdirSync(OUT, { recursive: true })
 const CDP_PORT = 29663
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
@@ -69,7 +72,7 @@ const footer = await js(`(() => {
 // ★footer 必须在场：站点定制藏的是「有但不可见」，「没有 footer」不能算通过（否则选错站点会假绿）。
 check('★ 页脚在场且仍是收起态（display:none）', footer?.present === true && footer?.display === 'none', JSON.stringify(footer))
 
-// 流量数字：本站 7 台全是 1024，所以卡片上的「已用 / 额度」必须与**独立的 1024 换算**逐字相同。
+// 流量数字：`traffic_base=1024` 的节点，卡片上的「已用 / 额度」必须与**独立的 1024 换算**逐字相同。
 // 这里拿真 API 的数据自己算一遍再对卡片文字 —— 不拿被测代码验被测代码。
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"]
 const pair1024 = (used, total) => {
@@ -107,7 +110,8 @@ for (const n of fleet) {
   else miss.push(`${n.id}: 期望「${want}」`)
 }
 check('★ 每台「已用 / 额度」= 1024 口径（与独立换算逐字相同）', hit === fleet.length && fleet.length > 0, `${hit}/${fleet.length}${miss.length ? ' · ' + miss.join('；') : ''}`)
-check('本站 7 台 traffic_base 全是 1024（适配前后显示本应一致）', fleet.length > 0 && fleet.every((n) => n.traffic_base === 1024), fleet.map((n) => n.traffic_base).join(','))
+const bases = [...new Set(fleet.map((n) => n.traffic_base ?? 1024))].sort()
+console.log(`   这次读到的进制：${bases.join(' / ')}（全是 1024 时，卡片读数与适配前应当逐字相同）`)
 
 // 手机视口
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })

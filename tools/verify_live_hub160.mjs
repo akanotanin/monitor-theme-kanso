@@ -3,6 +3,8 @@
 // 只读断言：不点任何会改设置的按钮。
 //
 // 用法：node tools/verify_live_hub160.mjs [截图目录=shots/hub160-live] [URL=https://probe.umaru.sh/]
+//   ★只对 **hub 自己的公开页** 有意义（probe.umaru.sh）。komari.im 的根路径现在是 cyber-probe 静态站、
+//     根本不渲染主题卡片，拿它跑会得到「0 张卡片」的假红。
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -64,7 +66,8 @@ const footer = await js(`(() => {
   const cs = getComputedStyle(f)
   return { present: true, display: cs.display, visible: f.getBoundingClientRect().height > 0, text: f.innerText.slice(0, 60) }
 })()`)
-check('★ 页脚署名仍是收起态（display:none）', footer?.present === false || footer?.display === 'none', JSON.stringify(footer))
+// ★footer 必须在场：站点定制藏的是「有但不可见」，「没有 footer」不能算通过（否则选错站点会假绿）。
+check('★ 页脚在场且仍是收起态（display:none）', footer?.present === true && footer?.display === 'none', JSON.stringify(footer))
 
 // 流量数字：本站 7 台全是 1024，所以卡片上的「已用 / 额度」必须与**独立的 1024 换算**逐字相同。
 // 这里拿真 API 的数据自己算一遍再对卡片文字 —— 不拿被测代码验被测代码。

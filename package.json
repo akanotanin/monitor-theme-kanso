@@ -13,7 +13,7 @@
     "test": "node src/lib/format.test.ts && node src/lib/api.test.ts && node src/lib/notes.test.ts && node src/lib/ranges.test.ts && node src/lib/pack.test.ts",
     "check": "node scripts/check-config.mjs",
     "preview": "vite preview",
-    "package": "npm run build && npm run check && node scripts/package.mjs"
+    "package": "npm run build && npm run check && node scripts/check-dist-comments.mjs && node scripts/package.mjs"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

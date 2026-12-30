@@ -109,13 +109,104 @@ export function live(node: Node): boolean {
 }
 
 /**
- * 名字下面那行灰字：`系统 · 运行时间 34 天`（参考站的口径）。离线写「已离线」、从未接入写
- * 「未接入」、连上但还没上报写「在线」—— 四种处境在卡面上各自说得清，不都塞成「离线」。
+ * 卡片上真正要说的那一种处境（四档，与 hub 的口径一一对得上）：
+ *   · online  —— 在线且有本次上报（metrics 非空）；
+ *   · waiting —— 在线但还没上报（刚接上 / 重连后第一个上报间隔内：online 真、metrics 空）；
+ *                **先判 online 再判 deployed**：刚连上的节点 cpu_cores / mem_total 还是 0，
+ *                先按 deployed 判会把它错归成 never、挂「还没有接入」，等不到等待胶囊；
+ *   · offline —— 接过、现在掉线（deployed 真、online 假）；
+ *   · never   —— 从没接入（online 假且没有规格）：卡面只剩那句引导文案。
+ */
+export type NodeState = "online" | "waiting" | "offline" | "never"
+
+export function nodeState(node: Node): NodeState {
+  if (node.online) return node.metrics ? "online" : "waiting"
+  return deployed(node) ? "offline" : "never"
+}
+
+/**
+ * 这台机器**以前上报过**（接过、有历史）：hub 在掉线时会保留 last_seen；重连后第一个上报
+ * 间隔内（或 safeNodes 把一帧坏上报的 metrics 置空时）online 真、metrics 空，但 last_seen
+ * 与累计 / 月用量还在。刚连上、从未上报的 waiting 节点 last_seen 为 0（last_seen_ago 为 null）。
+ *
+ * 两档 waiting 的文案不同：从未上报＝「等待首次上报」；已上报过的重连＝「等待上报」，
+ * 而且保留的月用量照常显示（不把它们当假零抹成「—」）。
+ */
+export function hasReported(node: Node): boolean {
+  return (node.last_seen ?? 0) > 0 || typeof node.last_seen_ago === "number"
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0")
+
+/**
+ * 最后上报的时刻（只在 offline 有意义）：按 hub 下发的离线时长倒推（与胶囊里的时长
+ * 同一个时钟口径，访客本机时钟偏了也不会把「4 小时前」推成别的日期）。
+ * 当天只写 HH:MM，跨天补 MM-DD；没有可用的 last_seen 就返回 null（不硬编一个时间）。
+ */
+export function lastReportText(node: Node, now = Date.now()): string | null {
+  if (nodeState(node) !== "offline") return null
+  if (!node.last_seen && typeof node.last_seen_ago !== "number") return null
+  const d = new Date(now - offlineSeconds(node) * 1000)
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  return d.toDateString() === new Date(now).toDateString() ? hm : `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}`
+}
+
+export function lastReportLabel(node: Node): string | null {
+  const t = lastReportText(node)
+  return t ? `最后上报 ${t}` : null
+}
+
+/** 离线时长的文案：整点不写「0 分」（「离线 2 小时」而不是「离线 2 小时 0 分」）。 */
+function offlineDuration(seconds: number): string {
+  const d = Math.floor(seconds / 86400)
+  const h = Math.floor((seconds % 86400) / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  if (d > 0) return h > 0 ? `${d} 天 ${h} 小时` : `${d} 天`
+  if (h > 0) return m > 0 ? `${h} 小时 ${m} 分` : `${h} 小时`
+  return `${m} 分`
+}
+
+/** 状态胶囊的文案：离线 =「离线 [时长]」，等待态 =「等待首次上报」/「等待上报」，其余处境不挂胶囊（null）。 */
+export function statusText(node: Node): string | null {
+  const st = nodeState(node)
+  if (st === "offline") {
+    const down = offlineSeconds(node)
+    return down >= 60 ? `离线 ${offlineDuration(down)}` : "离线"
+  }
+  if (st === "waiting") return hasReported(node) ? "等待上报" : "等待首次上报"
+  return null
+}
+
+/**
+ * 状态胶囊：标题行右端的薄胶囊（11px / 20px 高，塞得进 22px 的标题行、不撑高卡片）。
+ * 胶囊自带说明（悬停 title）：离线补上最后上报时刻，等待补「在线 ·」的真相。
+ * 原先那枚「已离线」徽章由它取代 —— 同一件事不再在 meta 行里重复一遍。
+ */
+export function StatusPill({ node }: { node: Node }) {
+  const text = statusText(node)
+  if (!text) return null
+  const st = nodeState(node)
+  const rep = lastReportText(node)
+  const base = st === "waiting" ? `在线 · ${text}` : rep ? `${text} · 最后上报 ${rep}` : text
+  return (
+    <span data-status-pill={st} className="status-pill" title={base}>
+      {text}
+    </span>
+  )
+}
+
+/**
+ * 名字下面那行灰字：`系统 · 运行时间 34 天`（参考站的口径）。
+ * 离线时状态已经由标题行右端的胶囊说了（「离线 4 小时 58 分」），这一行改说
+ * **最后上报 14:10** —— 不再重复一遍「已离线」；等待态写「在线」、从未接入写「未接入」。
  */
 export function metaLine(node: Node): string {
-  const state = node.metrics
-    ? `运行时间 ${uptime(node.metrics.uptime)}`
-    : node.online ? "在线" : deployed(node) ? "已离线" : "未接入"
+  const st = nodeState(node)
+  const state = st === "online"
+    ? `运行时间 ${uptime(node.metrics!.uptime)}`
+    : st === "waiting" ? "在线"
+      : st === "offline" ? (lastReportLabel(node) ?? "已离线")
+        : "未接入"
   return [osName(node.os), state].filter(Boolean).join(" · ")
 }
 
@@ -136,8 +227,10 @@ function rateParts(n: number): [string, string] {
  * · 价格 0 不写：hub 后台那一格写着「留空或 0 为免费」，把「没填」也印成「免费」是在替站长断言。
  * · 到期优先用 hub 算好的 `expires_in`（按 hub 的时区算、在线机器还会顺延），只有旧 hub 没这个
  *   key 时才退回按 `expires_at` 自己数（见 @/lib/format 的 daysUntil）。
+ * · 已过期 / ≤7 天各自上一档色（珊瑚红 / 琥珀，都加粗一档），其余保持弱化灰 ——
+ *   「已过期 3 天」原来和「剩余 299 天」长得一模一样。
  */
-function noteText(node: Node): string {
+function noteParts(node: Node): { price: string; left: string; near: boolean; expired: boolean } {
   // ★`CYCLE_SHORT` 是普通对象：`billing_cycle = "constructor"` 会取到 Object 构造函数，
   //   模板字符串把函数源码印到卡片上。`Object.hasOwn` 是零成本的闸（2026-10-20 审出）。
   const cycle = Object.hasOwn(CYCLE_SHORT, node.billing_cycle) ? CYCLE_SHORT[node.billing_cycle] : ""
@@ -149,7 +242,7 @@ function noteText(node: Node): string {
   const days = node.expires_in !== undefined ? node.expires_in : daysUntil(node.expires_at)
   const left = days === null || days === undefined ? ""
     : days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `剩余 ${days} 天`
-  return [price, left].filter(Boolean).join(" · ")
+  return { price, left, near: typeof days === "number" && days <= 7, expired: typeof days === "number" && days < 0 }
 }
 
 /**
@@ -239,13 +332,28 @@ export function RemarkChips({ chips }: { chips: RemarkChip[] }) {
 
 // Traffic uses the plan's own counting rule, so the bar matches the quota the
 // node is billed against.
+/**
+ * 流量读数：离线（接过、有历史月用量）照旧显示真实值；「等待首次上报 / 未接入」不印假零
+ * —— hub 这时 month_used 是 0，印「0 B / 1.00 TB」会被读成「一点没用」。改成「— / 1.00 TB」。
+ * 节点自己的流量按商家进制写（hub 1.6.0 的 `traffic_base`），数字才与商家后台一致；
+ * 百分比与进度条不受影响（额度字节本身已是商家算法换算过的）。
+ */
 function trafficFoot(node: Node) {
-  // 节点自己的流量按商家进制写（hub 1.6.0 的 `traffic_base`），数字才与商家后台一致；
-  // 百分比与进度条不受影响（额度字节本身已是商家算法换算过的）。
   const base = baseOf(node)
+  const st = nodeState(node)
+  if (st === "never" || (st === "waiting" && !hasReported(node))) {
+    return node.traffic_limit > 0 ? `— / ${bytes(node.traffic_limit, undefined, base)}` : `— / ${FOREVER}`
+  }
   return node.traffic_limit > 0
     ? pair(monthUsage(node), node.traffic_limit, base)
     : `${bytes(monthUsage(node), undefined, base)} / ${FOREVER}`
+}
+
+/** 流量条的占比：等待首次上报 / 未接入没有读数（null）；离线仍用离线前的月用量。 */
+function trafficPercent(node: Node): number | null {
+  const st = nodeState(node)
+  if (st === "never" || (st === "waiting" && !hasReported(node))) return null
+  return node.traffic_limit > 0 ? percent(monthUsage(node), node.traffic_limit) : null
 }
 
 /**
@@ -271,6 +379,10 @@ export function NodeCard({ node, onOpen, onWarm }: {
   const m = node.metrics
   // 有实时数据才点绿（与沉底同一判据，见 live）。
   const on = live(node)
+  // 四种处境（online / waiting / offline / never）：读数区画不画、挂不挂胶囊都按它判 ——
+  // ★别拿 deployed() 当「有没有读数区」的闸：刚连上还没上报的节点 cpu_cores / mem_total 仍是 0，
+  //   按 deployed 判会把它错画成「还没有接入」的占位块（胶囊却写着「等待首次上报」）。
+  const st = nodeState(node)
   // ★2026-10-18：规格 / 累计一律**实时读数优先** —— 顶层字段缺失或滞后时，原来会印
   //   「累计 0 B」「流量重置：每月 undefined 日」；metrics 里同一份值就在那儿。
   const cores = node.cpu_cores || 0
@@ -280,9 +392,13 @@ export function NodeCard({ node, onOpen, onWarm }: {
   // 备注小卡片：私有在前、公有在后（与整页详情同一份，见 @/lib/notes）；访客那边 hub 只下发
   // 公有那几枚，所以同一个位置他们看到的就是公有。卡片这一侧只取前 CARD_CHIPS 枚。
   const chips = remarkChips(node).slice(0, CARD_CHIPS)
-  const note = noteText(node)
+  const note = noteParts(node)
   // 「已用 / 额度」的整串（分色渲染用：前半深、后半灰）。
   const traffic = trafficFoot(node)
+  const trafficPct = trafficPercent(node)
+  // 等待首次上报 / 未接入：流量没有读数 → 「— / 额度」+ 虚点基轨（∞ 套餐不算缺数，见下）。
+  const trafficMissing = trafficPct === null && node.traffic_limit > 0
+  const trafficBar = trafficPct === null ? 0 : Math.min(100, Math.max(0, trafficPct))
   // 计费方式的说明文字：那枚图标只有形状，`title` 只在鼠标悬停时出现 —— 键盘与读屏都拿不到
   // 语义，所以下面那个 span 补 `role="img" aria-label`（2026-11-09 补）。
   const modeLabel = Object.hasOwn(TRAFFIC_MODE_LABEL, node.traffic_mode)
@@ -319,16 +435,16 @@ export function NodeCard({ node, onOpen, onWarm }: {
       }}
       className="min-w-0 cursor-pointer gap-0 px-4 py-3 transition-colors hover:border-foreground/25"
     >
-      {/* ① 身份行：旗子 + 名字（+ 离线徽章）。**没有状态点**。
+      {/* ① 身份行：旗子 + 名字 +（离线 / 等待上报）状态胶囊。**没有状态点**。
           ★那枚 8px 的绿 / 红点 2026-10-15 按站长的要求去掉了（「卡片上的国旗旁边的小圆点去掉」）：
-            在线与否现在只由**离线徽章**表达 —— 在线什么都不带、掉线才盖一枚「已离线」，
-            与原来「绿色点＝正常」相比少一处颜色噪音（一页 30 张卡就是 30 个绿点）。
+            在线与否现在只由**状态胶囊**表达 —— 在线什么都不带、掉线盖「离线 4 小时 58 分」、
+            连上还没上报盖「等待首次上报 / 等待上报」，与原来「绿色点＝正常」相比少一处颜色噪音。
           ★`data-status`（on / off）改挂在**卡根**上（见下面那个 div）：它是护栏的锚点，
             别再去卡里找那枚点（点没了，`querySelector('[data-status]')` 会返回 null）。
           名字加粗一档（参考站是 600）。 */}
-      {/* ★定高 22px：名字行本身 20px（text-sm / leading-5），而「已离线」徽章 22px（text-xs 16 + py-0.5 4
-          + border 2）—— 不定高的话，掉线那台就比邻居高 2px。定高之后徽章照旧居中，
-          有/无徽章一律 22px（2026-10-15 站长要求「卡片大小与备注无关」时顺手一起钉平）。 */}
+      {/* ★定高 22px：名字行本身 20px（text-sm / leading-5），而状态胶囊 20px（11px 16 + py 2 + border 2）
+          —— 不定高的话，带胶囊那台就比邻居高。定高之后胶囊照旧居中，有/无胶囊一律 22px
+          （2026-10-15 站长要求「卡片大小与备注无关」时顺手一起钉平）。 */}
       <div className="flex h-[22px] min-w-0 items-center gap-2">
         <Country node={node} />
         <h2 className="min-w-0 flex-1 text-sm font-semibold leading-5 tracking-tight">
@@ -348,11 +464,9 @@ export function NodeCard({ node, onOpen, onWarm }: {
             <span className="block truncate">{node.name}</span>
           </a>
         </h2>
-        {/* 徽章只给「接入过、现在掉线」的机器：从未接入的卡片下面那行说明已经说清了，
-            连上但还没上报的更不该被盖上「已离线」。 */}
-        {deployed(node) && !node.online && (
-          <Badge className="shrink-0 bg-down/12 font-normal text-down">已离线</Badge>
-        )}
+        {/* 状态胶囊：离线 =「离线 4 小时 58 分」、等待 =「等待首次上报 / 等待上报」。
+            在线与从未接入不挂（后者下面那行说明已经说清了）。 */}
+        <StatusPill node={node} />
       </div>
 
       {/* ② 系统 · 运行时间：与名字左对齐的一行灰字（@/lib/format 的 osName 去掉代号那截）。 */}
@@ -360,8 +474,9 @@ export function NodeCard({ node, onOpen, onWarm }: {
 
       {/* One layout for both states: a disconnected node still knows its
           cores, memory, disk size and traffic totals, and showing those with
-          the live figures blank beats a stretched card with one line in it. */}
-      {deployed(node) ? (
+          the live figures blank beats a stretched card with one line in it.
+          （只有 never 才走下面那段占位块，见 st 的注释。） */}
+      {st !== "never" ? (
         <>
           {/* ③ 三格读数（CPU / 内存 / 存储）＋ 第四格两行速率：参考站的口径是「表名 / 读数 / 条」
               一列到底，上面一条分隔线把头部与读数区隔开。格子里只剩百分比：核数、已用 / 总量
@@ -379,13 +494,13 @@ export function NodeCard({ node, onOpen, onWarm }: {
             />
             <Meter
               label="内存"
-              title={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
+              title={m ? pair(m.mem_used, m.mem_total) : node.mem_total > 0 ? `总容量 ${bytes(node.mem_total)}` : undefined}
               pct={m ? percent(m.mem_used, m.mem_total) : null}
               value={m ? `${percent(m.mem_used, m.mem_total).toFixed(2)}%` : "—"}
             />
             <Meter
               label="存储"
-              title={m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)}
+              title={m ? pair(m.disk_used, m.disk_total) : node.disk_total > 0 ? `总容量 ${bytes(node.disk_total)}` : undefined}
               pct={m ? percent(m.disk_used, m.disk_total) : null}
               value={m ? `${percent(m.disk_used, m.disk_total).toFixed(2)}%` : "—"}
             />
@@ -400,13 +515,15 @@ export function NodeCard({ node, onOpen, onWarm }: {
             >
               {/* 数值 13px（与左边读数同档）+ 单位 10px 灰：这格没有表名、也没有条，靠这一档
                   把「649 B/s」拉回读数区那一层，而不是读成两行备注；行高 16 / 18 分别对住
-                  左边「表名行 / 读数行」的基线。 */}
-              <div className="tnum truncate text-right text-[13px] font-semibold leading-4">
-                <span className="mr-0.5 text-[11px] font-normal text-ok-ink">↑</span>
+                  左边「表名行 / 读数行」的基线。
+                  ★没有读数（离线 / 等待上报）：两行「—」降成常规字重的弱化灰，箭头也不再是
+                    那支绿 —— 绿色箭头配「—」会读成「有速率」。（2026-12-31） */}
+              <div className={`tnum truncate text-right text-[13px] leading-4 ${m ? "font-semibold" : "font-normal text-muted-foreground"}`}>
+                <span className={`mr-0.5 text-[11px] font-normal ${m ? "text-ok-ink" : "text-muted-foreground"}`}>↑</span>
                 {upRate ? (<>{upRate[0]}{" "}<span className="text-[10px] font-normal text-muted-foreground">{upRate[1]}</span></>) : "—"}
               </div>
-              <div className="tnum truncate text-right text-[13px] font-semibold leading-[18px]">
-                <span className="mr-0.5 text-[11px] font-normal text-ok-ink">↓</span>
+              <div className={`tnum truncate text-right text-[13px] leading-[18px] ${m ? "font-semibold" : "font-normal text-muted-foreground"}`}>
+                <span className={`mr-0.5 text-[11px] font-normal ${m ? "text-ok-ink" : "text-muted-foreground"}`}>↓</span>
                 {downRate ? (<>{downRate[0]}{" "}<span className="text-[10px] font-normal text-muted-foreground">{downRate[1]}</span></>) : "—"}
               </div>
             </div>
@@ -442,17 +559,22 @@ export function NodeCard({ node, onOpen, onWarm }: {
                 <TrafficModeIcon mode={node.traffic_mode} />
               </span>
               <span className="tnum">
-                {traffic.split(" / ")[0]}
+                {trafficMissing
+                  ? <span className="font-normal text-muted-foreground">—</span>
+                  : traffic.split(" / ")[0]}
                 {traffic.includes(" / ") && (
                   <span className="text-[11px] font-normal text-muted-foreground">{" / "}{traffic.split(" / ").slice(1).join(" / ")}</span>
                 )}
               </span>
             </span>
           </div>
-          <div className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-muted">
+          {/* 流量条：等待首次上报 / 未接入没有读数 → 虚点基轨（`.track-empty`）；离线仍画离线前的
+              真实月用量（实条，不降色）；∞ 套餐（limit 0）也是一条实心空轨 —— 那是「没有上限」，
+              不是「不知道」。 */}
+          <div data-empty={trafficMissing ? "1" : undefined} className={`mt-1 h-[3px] w-full overflow-hidden rounded-full ${trafficMissing ? "track-empty" : "bg-muted"}`}>
             <div
               className="h-full rounded-full bg-ok transition-[width] duration-500"
-              style={{ width: `${node.traffic_limit > 0 ? percent(monthUsage(node), node.traffic_limit) : 0}%` }}
+              style={{ width: `${trafficBar}%` }}
             />
           </div>
 
@@ -462,18 +584,26 @@ export function NodeCard({ node, onOpen, onWarm }: {
               —— 2026-10-15 站长要求「无备注 / 有备注两种情况下卡片大小相同」。
               小卡片也收成紧凑档（15px），塞得进这 16px，不再把整卡撑高 6px。 */}
           <div className="mt-2 flex h-4 min-w-0 items-center justify-between gap-2 overflow-hidden">
-            <span className="tnum min-w-0 truncate text-[11px] leading-4 text-muted-foreground">{note}</span>
+            <span className="tnum min-w-0 truncate text-[11px] leading-4 text-muted-foreground">
+              {note.price}
+              {note.price && note.left ? " · " : ""}
+              {note.left && (
+                <span className={note.near ? `font-medium ${note.expired ? "text-down" : "text-warn-ink"}` : undefined}>{note.left}</span>
+              )}
+            </span>
             <span data-remark="card" className="flex min-w-0 max-w-[62%] shrink items-center justify-end gap-1 overflow-hidden">
               <RemarkChips chips={chips} />
             </span>
           </div>
         </>
       ) : (
-        /* Never connected: nothing to plot, so the card stays short rather than
-           padding out to match its neighbours. */
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          还没有接入。在后台生成安装命令并执行一次。
-        </p>
+        /* Never connected: nothing to plot. The two lines sit centred in the body
+           (no border, no fill — a dashed box reads as a drop zone) and the card
+           stands as tall as its neighbours instead of leaving a gap in the row. */
+        <div data-never="" className="never-box">
+          <p className="text-[13px] leading-5 text-foreground/75">还没有接入</p>
+          <p className="text-[11px] leading-4 text-muted-foreground">在后台生成安装命令并执行一次</p>
+        </div>
       )}
     </Card>
   )

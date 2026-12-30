@@ -1,7 +1,7 @@
 // 卡片形态的护栏（2026-10-15 按站长给的参考站重排之后钉住的那一套）。
 //
 // 卡片从上到下五块，本护栏逐块断：
-//   ① 身份行：旗子 + 名字 +（掉线机器）「已离线」徽章（状态点只挂卡根、卡内没有）；
+//   ① 身份行：旗子 + 名字 + 状态胶囊（离线「离线 N」/ 等待「等待首次上报」；状态点只挂卡根、卡内没有）；
 //   ② 系统 · 运行时间（四种处境各自的写法见 metaLine）；
 //   ③ 三格读数 CPU / 内存 / 存储：标签小灰字、读数加粗两小数、条压在读数下缘；
 //      第四格没有表名（2026-10-20 站长要求撤掉负载格、把上传下载挪进那一格，随后连「网络」
@@ -158,7 +158,9 @@ const probe = `(() => {
       // 身份行的第一个孩子应当是**旗子**（点去掉后不该有别的东西顶在最前）。
       // 卡片根的第一个孩子现在是铺满卡片的透明链接，所以从 h2 的父行取第一枚。
       rowFirst: c.querySelector('h2')?.parentElement?.firstElementChild?.tagName.toLowerCase() ?? null,
-      badge: (() => { const b = [...c.querySelectorAll('[data-slot="badge"]')].find((x) => x.textContent.trim() === '已离线'); return b ? { text: b.textContent.trim(), color: paint(b, getComputedStyle(c).backgroundColor) } : null })(),
+      // 状态胶囊（2026-12-31 取代原先那枚「已离线」徽章）：离线 / 等待上报两档。
+      pill: (() => { const p = c.querySelector('[data-status-pill]'); return p ? { text: p.textContent.trim(), kind: p.getAttribute('data-status-pill') } : null })(),
+      badge: [...c.querySelectorAll('[data-slot="badge"]')].filter((b) => !b.closest('[data-remark="card"]')).map((b) => b.textContent.trim()),
       meta: c.querySelector('p')?.textContent ?? null,
       cells,
       gridCols: m ? getComputedStyle(m).gridTemplateColumns.split(' ').length : 0,
@@ -198,11 +200,19 @@ const idle = byName('刚连上四号'), many = byName('备注五号'), unlim = b
 console.log(`闸门：六张卡片都渲染出来了 ${cards.length === 6 ? '✓' : '✗ ' + cards.length}`)
 check('① 六张卡片（三种处境 + 两种边角）都在', cards.length === 6, cards.map((c) => c.name).join(' / '))
 
-// ① 身份行（2026-10-15 起：旗子 + 名字 +（掉线）已离线徽章，**没有状态点**）
-console.log('\n① 身份行：旗子 + 名字 +（掉线）已离线徽章 —— 卡上没有状态点')
-check('在线那台：状态锚 on、没有「已离线」徽章、行首是旗子（不是圆点）',
-  one?.status === 'on' && !one?.badge && one?.rowFirst === 'img',
-  `${one?.status} / badge=${JSON.stringify(one?.badge)} / 行首=${one?.rowFirst}`)
+// ① 身份行（2026-12-31 起：旗子 + 名字 + 状态胶囊 —— 离线「离线 2 小时」/ 等待「等待首次上报」，
+//    **没有状态点**；原先那枚「已离线」徽章由胶囊取代，meta 行也不再重复「已离线」）
+console.log('\n① 身份行：旗子 + 名字 + 状态胶囊 —— 卡上没有状态点')
+check('在线那台：状态锚 on、没有胶囊、没有徽章、行首是旗子（不是圆点）',
+  one?.status === 'on' && one?.pill === null && one?.badge.length === 0 && one?.rowFirst === 'img',
+  `${one?.status} / pill=${JSON.stringify(one?.pill)} / badge=${JSON.stringify(one?.badge)} / 行首=${one?.rowFirst}`)
+check('★ 掉线那台：胶囊写「离线 2 小时」（珊瑚色、带圆点）',
+  down?.pill?.text === '离线 2 小时' && down.pill.kind === 'offline',
+  JSON.stringify(down?.pill))
+check('★ 连上但还没上报那台：胶囊写「等待首次上报」（琥珀色），不是「已离线」',
+  idle?.pill?.text === '等待首次上报' && idle.pill.kind === 'waiting' && idle?.badge.length === 0,
+  JSON.stringify(idle?.pill))
+check('★ 从未接入那台不挂胶囊（仍是那句引导文案）', never?.pill === null && never?.hint === true, JSON.stringify(never?.pill))
 check('★ 六张卡里都不再有状态点（data-status 只挂卡根，卡内查不到）',
   cards.length === 6 && cards.every((c) => c && c.dotInside === false && (c.status === 'on' || c.status === 'off')),
   JSON.stringify(cards.map((c) => ({ 名: c?.name, 锚: c?.status, 卡内有锚: c?.dotInside }))))
@@ -211,7 +221,7 @@ check('★ 六张卡里都不再有状态点（data-status 只挂卡根，卡内
 console.log('\n② 系统 · 运行时间')
 check('在线：`Debian 12 · 运行时间 3 天 16 小时`（发行版代号已去掉）',
   one?.meta === 'Debian 12 · 运行时间 3 天 16 小时', String(one?.meta))
-check('掉线：以「已离线」收尾', /· 已离线$/.test(down?.meta ?? ''), String(down?.meta))
+check('★ 掉线：改说「最后上报 HH:MM」（不再重复「已离线」）', /^Debian 12 · 最后上报 \d{2}:\d{2}$/.test(down?.meta ?? ''), String(down?.meta))
 check('从未接入：以「未接入」收尾（且不写系统名）', never?.meta === '未接入', String(never?.meta))
 check('连上未上报：以「在线」收尾', /· 在线$/.test(idle?.meta ?? ''), String(idle?.meta))
 

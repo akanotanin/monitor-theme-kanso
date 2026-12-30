@@ -22,16 +22,20 @@ type Props = {
  * 低于正文的 17:1 一大截（站长当初嫌的「突兀」不会再出现）；数值由它正上方的读数承载，
  * 条本身不承担读数，所以不套 3:1 / 4.5:1（护栏 verify_appearance 的下限就是 ≥2）。
  *
- * `pct` 为 null（这台没上报 / 这一项没有上限）时轨道留空、不画填色，读数由调用方写成「—」或
- * 「∞」：一条 0% 的实心条会被读成「用得很少」，而真相是「不知道」。
+ * `pct` 为 null（这台没上报 / 这一项没有上限）时：轨道改画**虚点基轨**（`.track-empty`，
+ * 保留 3px 高度不跳版），读数由调用方写成「—」，这里把它降成**常规字重的弱化灰** ——
+ * 原来那根 `bg-muted` 实心空条 + 粗黑「—」会被读成「0% / 坏数据」（2026-12-31）。
  */
 export function Meter({ label, value, pct, title }: Props) {
-  const filled = pct === null ? 0 : Math.min(100, Math.max(0, pct))
+  const valid = typeof pct === "number" && Number.isFinite(pct)
+  const filled = valid ? Math.min(100, Math.max(0, pct)) : 0
+  // 没有读数（离线 / 等待上报）：弱化「—」+ 虚点基轨 —— 「不知道」不该被画成一条 0% 的实心空条。
+  const missing = !valid
   return (
     <div className="min-w-0" title={title}>
       <div className="truncate text-xs text-muted-foreground">{label}</div>
-      <div className="tnum mt-0.5 truncate text-[13px] font-semibold leading-[18px]">{value}</div>
-      <div className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-muted">
+      <div className={`tnum mt-0.5 truncate text-[13px] leading-[18px] ${missing ? "font-normal text-muted-foreground" : "font-semibold"}`}>{value}</div>
+      <div data-empty={missing ? "1" : undefined} className={`mt-1 h-[3px] w-full overflow-hidden rounded-full ${missing ? "track-empty" : "bg-muted"}`}>
         <div className="h-full rounded-full bg-ok transition-[width] duration-500" style={{ width: `${filled}%` }} />
       </div>
     </div>

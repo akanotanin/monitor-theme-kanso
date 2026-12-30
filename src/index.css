@@ -80,6 +80,11 @@
      有 4.73:1、看着达标，压到那层底上只剩 3.98:1（12px 小字 AA 要 4.5）。压到 0.54 之后
      白卡 5.58:1 / 12% 底上 4.69:1，红点与徽章仍共用同一支红，颜色不散。 */
   --down: oklch(0.54 0.19 25);
+  /* 琥珀（等待上报 / 即将到期）：与 --down 并列的第四枚语义色。`--warn` 只做描边与底纹
+     （白卡上只有 3.7:1，过不了小字 4.5:1），文字用压暗一档的 `--warn-ink`（白卡 5.45:1 /
+     7% 底上 ≈5.1:1，与 --down 压在 12% 底上那条口径同款）。 */
+  --warn: oklch(0.62 0.15 70);
+  --warn-ink: oklch(0.53 0.13 65);
 }
 
 .dark {
@@ -144,6 +149,8 @@
   --ok-ink: oklch(0.78 0.13 160);
   /* 与亮色同一份色相，只抬亮度。 */
   --down: oklch(0.7 0.17 25);
+  --warn: oklch(0.8 0.13 75);
+  --warn-ink: var(--warn);
 }
 
 @theme inline {
@@ -184,6 +191,8 @@
   --color-ok: var(--ok);
   --color-ok-ink: var(--ok-ink);
   --color-down: var(--down);
+  --color-warn: var(--warn);
+  --color-warn-ink: var(--warn-ink);
 }
 
 @layer base {
@@ -249,6 +258,76 @@
 .theme-credit a:hover { color: var(--foreground); }
 .theme-credit a:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; border-radius: 2px; }
 .credit-mark { font-weight: 400; letter-spacing: 0.22em; margin-right: -0.22em; }
+
+/* ---------------------------------------------------------------- 离线 / 等待上报 / 未接入
+
+   2026-12-31：四种处境的卡片各说各的话 —— 没读数就不再是一排 0% 的实心空条 + 粗黑破折号。
+     · `.status-pill`：标题行右端的薄胶囊（离线珊瑚描边、等待上报琥珀描边），带一枚小圆点；
+       高度 20px，正好塞进 22px 的标题行，不撑高卡片（与原来的「已离线」徽章同高）。
+       文案：离线 =「离线 4 小时 58 分」（不足 1 分钟只写「离线」）；等待 =「等待首次上报」
+       （从未上报过）/「等待上报」（上报过、重连中）。从未接入不挂胶囊。
+     · `.track-empty`：没有读数时进度条保留原高度（3px 不跳版），改画 1.5px 虚点基轨 ——
+       「不知道」不该被画成一条 0% 的实心空条（Meter 三格与流量条共用）。
+   语义色沿用全局那两支：离线是 --down，等待 / 临期是 --warn（文字用 --warn-ink）。 */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  padding: 1px 7px 1px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.status-pill::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .85;
+  flex: none;
+}
+.status-pill[data-status-pill="offline"] {
+  color: var(--down);
+  border-color: color-mix(in oklab, var(--down) 30%, transparent);
+  background: color-mix(in oklab, var(--down) 6%, transparent);
+}
+.status-pill[data-status-pill="waiting"] {
+  color: var(--warn-ink);
+  border-color: color-mix(in oklab, var(--warn) 45%, transparent);
+  background: color-mix(in oklab, var(--warn) 7%, transparent);
+}
+
+.track-empty {
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--muted-foreground) 62%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+  background-size: 100% 1.5px;
+  background-repeat: repeat-x;
+  background-position: 0 50%;
+  border-radius: 0;
+}
+
+/* 从未接入的引导文案：没有读数区，就把那两行字**居中摆在卡片主体里**（不加边框、不加色块 ——
+   框线会读成「拖拽上传区 / 线框稿」）。撑到与邻居同高（108 + 头部 = 186），网格里不再塌一块。 */
+.never-box {
+  display: flex;
+  min-height: 108px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 10px;
+  padding: 0 12px;
+  text-align: center;
+}
 
 /* 触屏命中区：**外观一点不动，只把可点范围往外撑**。
    手指比鼠标粗 —— Apple 的通行线是 44×44，WCAG 2.2 的硬线（2.5.8）是 24×24。

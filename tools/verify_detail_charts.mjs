@@ -153,14 +153,16 @@ await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1200, de
 const PROBE = `(() => {
   const panels = [...document.querySelectorAll('h3')].filter((h) => /^(CPU|内存|网络速率|硬盘|TCP|进程)/.test(h.textContent || ''))
   return JSON.stringify(panels.map((h) => {
-    const box = h.parentElement
+    // 面板是 section；卡头（标题 + 右侧当前读数）在 h3 外层，不能再拿 h.parentElement 当盒子。
+    const box = h.closest('section')
     const svg = box.querySelector('svg')
     const texts = svg ? [...svg.querySelectorAll('text')] : []
     const ys = texts.filter((t) => t.getAttribute('text-anchor') === 'end').map((t) => t.textContent)
     const xs = texts.filter((t) => t.getAttribute('text-anchor') === 'middle').map((t) => t.textContent)
     const paths = svg ? [...svg.querySelectorAll('path')] : []
     const rect = svg ? svg.getBoundingClientRect() : null
-    const chartBox = box.querySelector('div')
+    // 图表容器是 [data-chart] 的父层（h-40，或 fill 面板里的 flex-1）；卡头那层不是它。
+    const chartBox = box.querySelector('[data-chart]')?.parentElement ?? null
     return {
       title: (h.textContent || '').slice(0, 14),
       // 容量为 0 时面板改画「未上报…总量」文字，不再有 svg（2026-10-20）。
@@ -168,7 +170,10 @@ const PROBE = `(() => {
       chartH: chartBox ? Math.round(chartBox.getBoundingClientRect().height) : 0,
       svg: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
       ariaLabel: svg ? svg.getAttribute('aria-label') : null,
+      // 1.9.2 起可见量程从 aria-description（ARIA 1.3，读屏多数不认）换成 <desc> + aria-describedby。
       ariaDescription: svg ? svg.getAttribute('aria-description') : null,
+      ariaDescribedBy: svg ? svg.getAttribute('aria-describedby') : null,
+      desc: (() => { if (!svg) return null; const d = svg.querySelector('desc'); return d ? { id: d.id, text: d.textContent } : null })(),
       ys, xs,
       area: paths.filter((p) => getComputedStyle(p).fill !== 'none').length,
       line: paths.filter((p) => getComputedStyle(p).stroke !== 'none' && p.getAttribute('stroke-width')).length,
@@ -243,9 +248,9 @@ check('每块都有一张 svg，且撑满图表容器（h-40 = 160；总量未�
   JSON.stringify(charts.map((c) => `${c.title} svg ${c.svg?.w}×${c.svg?.h} / 容器 ${c.chartH} / 占位 ${c.note}`)))
 check('每张 svg 都带 aria-label（读屏知道画的是什么）', charts.every((c) => !!c.ariaLabel), JSON.stringify(charts.map((c) => c.ariaLabel)))
 const drawn = charts.filter((c) => c.area > 0 || c.line > 0)
-check('★ 图表把可见量程写进 aria-description（有数据的图才有；读屏拿不到悬停）',
-  drawn.length > 0 && drawn.every((c) => /最低 .+，最高 /.test(c.ariaDescription ?? '')),
-  JSON.stringify(drawn.map((c) => `${c.title}:${c.ariaDescription}`)))
+check('★ 图表把可见量程写进 <desc> + aria-describedby（有数据的图才有；读屏拿不到悬停）',
+  drawn.length > 0 && drawn.every((c) => c.desc?.id && c.ariaDescribedBy === c.desc.id && /最低 .+，最高 /.test(c.desc.text ?? '') && c.ariaDescription === null),
+  JSON.stringify(drawn.map((c) => `${c.title}:${c.desc?.text} via ${c.ariaDescribedBy} / aria-description=${c.ariaDescription}`)))
 check('Y 轴 5 条刻度、X 轴有时刻标签',
   charts.every((c) => c.ys.length === 5 && c.xs.length >= 3),
   JSON.stringify(charts.map((c) => `${c.title} y=${c.ys.length} x=${c.xs.length}`)))
@@ -299,7 +304,7 @@ if (!REAL && !UPSTREAM) {
 // 悬停：鼠标落到 CPU 那块绘图区中间，应该出一枚 tooltip（时间戳 + CPU + 带 % 的值）
 await js(`(() => {
   const h = [...document.querySelectorAll('h3')].find((x) => /^CPU/.test(x.textContent || ''))
-  const rect = h.parentElement.querySelector('svg rect[fill="transparent"]')
+  const rect = h.closest('section').querySelector('svg rect[fill="transparent"]')
   if (!rect) return null
   const r = rect.getBoundingClientRect()
   const ev = (type) => rect.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }))
@@ -314,7 +319,7 @@ check('悬停出 tooltip：带时间戳 + 系列名 + 带单位的值', !!tip &&
 await js(`(() => {
   const h = [...document.querySelectorAll('h3')].find((x) => /^TCP/.test(x.textContent || ''))
   h.scrollIntoView({ block: 'center' })
-  const rect = h.parentElement.querySelector('svg rect[fill="transparent"]')
+  const rect = h.closest('section').querySelector('svg rect[fill="transparent"]')
   const r = rect.getBoundingClientRect()
   rect.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }))
   return true
@@ -339,7 +344,7 @@ await sleep(200)
 const hoverAt = async (fy) => {
   await js(`(() => {
     const h = [...document.querySelectorAll('h3')].find((x) => /^CPU/.test(x.textContent || ''))
-    const rect = h.parentElement.querySelector('svg rect[fill="transparent"]')
+    const rect = h.closest('section').querySelector('svg rect[fill="transparent"]')
     const r = rect.getBoundingClientRect()
     rect.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height * ${fy} }))
     return true
@@ -347,7 +352,7 @@ const hoverAt = async (fy) => {
   await sleep(180)
   return JSON.parse(await js(`(() => {
     const h = [...document.querySelectorAll('h3')].find((x) => /^CPU/.test(x.textContent || ''))
-    const r = h.parentElement.querySelector('svg rect[fill="transparent"]').getBoundingClientRect()
+    const r = h.closest('section').querySelector('svg rect[fill="transparent"]').getBoundingClientRect()
     const card = [...document.querySelectorAll('div')].find((d) => /CPU/.test(d.textContent || '') && (d.className || '').includes('rounded-lg'))
     const b = card ? card.getBoundingClientRect() : null
     return JSON.stringify({ plotH: Math.round(r.height), nearY: Math.round(r.height * ${fy}),

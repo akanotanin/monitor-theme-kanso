@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card"
 import { Meter } from "@/components/Meter"
 import type { Node } from "@/lib/api"
 import { CYCLE_SHORT, FOREVER, baseOf, bytes, daysUntil, money, osName, pair, percent, rate, uptime } from "@/lib/format"
+import { flagWidth } from "@/lib/flags"
 import { remarkChips, type RemarkChip } from "@/lib/notes"
 
 /**
@@ -155,8 +156,13 @@ function noteText(node: Node): string {
  * Where the machine is: its flag, or the bare code for one the set lacks.
  *
  * 旗子是主题自带的静态文件（`/flags/<CC>.svg`，258 面，按 ISO 3166-1 alpha-2
- * 命名，36×36 圆角方形画布、图案画在中间的 36×26 里），按国家码现取一张：访客
- * 只会下载页面上真正出现的那几面旗，不必把整套打进 bundle。
+ * 命名）：常规旗面是 36×36 画布上居中的 36×26 一块；方旗 / 窄旗 / 异形旗不能硬塞
+ * 进 24×18 的框（`object-cover` 会在两侧露透明、缩成中间一小块）—— CH 瑞士、VA
+ * 梵蒂冈是 26×26 方旗（画 18×18），BE 比利时是 30×26（画 20.77×18），NP 尼泊尔是
+ * 20×26 的双三角旗（画 13.85×18，四角透明是旗形本身）。这四个文件的 viewBox 已裁
+ * 到旗面本身，宽度见 `flagWidth()`；1px 描边直接贴在旗面外缘，框随旗形收紧。
+ *
+ * 按国家码现取一张：访客只会下载页面上真正出现的那几面旗，不必把整套打进 bundle。
  *
  * 取不到就退回文字徽标——国家码不在这 258 面里（hub 偶尔给出 XA 这类非 ISO 码）、
  * 或者旗子文件没被装上，都走这一条，不留一枚破图。
@@ -178,17 +184,22 @@ export function Country({ node }: { node: Node }) {
       </Badge>
     )
   }
+  // 方旗 / 窄旗 / 异形旗按旗面比例定宽；常规旗沿用 24×18 的默认框（见 @/lib/flags）。
+  const w = flagWidth(code, 18)
   return (
     <img
-      src={`/flags/${code}.svg`}
+      src={`/flags/${code}.svg?v=4`}
       alt={code}
       title={code}
-      width={24}
+      width={w !== undefined ? Math.round(w) : 24}
       height={18}
       loading="lazy"
-      // 24×18（4:3）：比一行 12px 的字高一档才看得清，1px 描边让日本、波兰这类
-      // 白底旗在卡片上仍有边界。画布是正方形，`object-cover` 正好裁掉上下留白，
+      // 默认 24×18（4:3）：比一行 12px 的字高一档才看得清；36×36 画布里的旗面只占中间
+      // 36×26，`object-cover` 正好裁掉上下空白。方旗 / 窄旗 / 异形旗（CH、VA、BE、NP）
+      // 高度同样 18，宽度按旗面比例走 style.width（方旗就是 18×18，不再硬塞进 24 宽；
+      // NP 的四角透明是双三角旗形本身）。`ring-1` 直接描在旗面外缘、紧贴着它；
       // `-translate-y-px` 抵消行盒与图标基线之间的 1px 落差。
+      style={w !== undefined ? { width: w } : undefined}
       className="h-[18px] w-6 shrink-0 -translate-y-px rounded-[3px] object-cover ring-1 ring-border/70"
       onError={() => setMissingCode(code)}
     />

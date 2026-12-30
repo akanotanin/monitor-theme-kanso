@@ -1,7 +1,7 @@
 {
   "name": "monitor-theme-kanso",
   "private": true,
-  "version": "1.10.1",
+  "version": "1.11.0",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node src/lib/format.test.ts && node src/lib/api.test.ts && node src/lib/notes.test.ts && node src/lib/ranges.test.ts && node src/lib/pack.test.ts",
+    "test": "node src/lib/format.test.ts && node src/lib/api.test.ts && node src/lib/notes.test.ts && node src/lib/ranges.test.ts && node src/lib/flags.test.ts && node src/lib/pack.test.ts",
     "check": "node scripts/check-config.mjs",
     "preview": "vite preview",
     "package": "npm run build && npm run check && node scripts/check-dist-comments.mjs && node scripts/package.mjs"

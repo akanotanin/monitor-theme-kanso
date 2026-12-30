@@ -240,7 +240,7 @@ check('★ 点「重试」真的重发了请求（服务端计数 +1）', metric
 check('★ 重试后画出五张图、错误面板收掉', chartsOk && !(await js(`document.body.innerText.includes('读取历史数据失败')`)), `charts=${await js(`document.querySelectorAll('[data-chart]').length`)}`)
 const mem = JSON.parse(await js(`(() => {
   const h = [...document.querySelectorAll('h3')].find((x) => /^内存/.test(x.textContent || ''))
-  const svg = h?.parentElement?.querySelector('svg')
+  const svg = h?.closest('section')?.querySelector('svg')
   return JSON.stringify({
     title: h?.textContent ?? null,
     ticks: svg ? [...svg.querySelectorAll('text')].filter((t) => t.getAttribute('text-anchor') === 'end').map((t) => t.textContent) : null,

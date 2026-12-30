@@ -1,4 +1,4 @@
-// 部署后验收（任意一台装了本主题的 hub 公开页）：卡片刻度、页脚署名是否仍是隐藏态、
+// 部署后验收（任意一台装了本主题的 hub 公开页）：卡片刻度、页脚署名（KENSO / MONITOR）在场可见、
 // 控制台有无异常、桌面 / 手机两个视口截图。只读断言：不点任何会改设置的按钮。
 //
 // 用法：node tools/verify_live_hub160.mjs [截图目录=shots/hub160-live] [URL=https://<你的站点>/]
@@ -62,35 +62,37 @@ await sleep(1200)
 check('现网卡片渲染出来', cards >= 3, `${cards} 张`)
 await shot('live-desktop.png')
 
-// 页脚署名（kanso 的站级定制）：footer 必须整块不可见
+// 页脚署名（2026-12-31 起是「KENSO / MONITOR」一行小字）：必须在场、可见、文案对。
 const footer = await js(`(() => {
   const f = document.querySelector('footer')
   if (!f) return { present: false }
   const cs = getComputedStyle(f)
-  return { present: true, display: cs.display, visible: f.getBoundingClientRect().height > 0, text: f.innerText.slice(0, 60) }
+  return { present: true, display: cs.display, visible: f.getBoundingClientRect().height > 0, text: f.innerText.replace(/\\s+/g, ' ').trim().slice(0, 60) }
 })()`)
-// ★footer 必须在场：站点定制藏的是「有但不可见」，「没有 footer」不能算通过（否则选错站点会假绿）。
-check('★ 页脚在场且仍是收起态（display:none）', footer?.present === true && footer?.display === 'none', JSON.stringify(footer))
+// ★footer 必须在场：看不见的页脚不能算通过（选错站点会假绿）。
+check('★ 页脚署名在场且可见（KENSO / MONITOR）', footer?.present === true && footer?.visible === true && footer?.display !== 'none' && /KENSO \/ MONITOR/.test(footer?.text || ''), JSON.stringify(footer))
 
-// 流量数字：`traffic_base=1024` 的节点，卡片上的「已用 / 额度」必须与**独立的 1024 换算**逐字相同。
+// 流量数字：按每个节点自己的 `traffic_base`（1024 或 hub 1.6.0 的 1000 千进制），卡片上的
+// 「已用 / 额度」必须与**独立的同进制换算**逐字相同。
 // 这里拿真 API 的数据自己算一遍再对卡片文字 —— 不拿被测代码验被测代码。
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"]
-const pair1024 = (used, total) => {
+const pairBase = (used, total, base = 1024) => {
+  const b = base === 1000 ? 1000 : 1024
   const u = Math.max(0, used), t = Math.max(0, total)
-  const unit = (n) => (n < 1 ? -1 : Math.min(Math.floor(Math.log(n) / Math.log(1024)), UNITS.length - 1))
-  const bu = unit(u), bt = unit(t)
-  if (u > 0 && t > 0 && bu === bt) {
-    const f = (n) => (n / 1024 ** bt).toFixed(bt === 0 ? 0 : 2)
-    if (Number(f(t)) >= 1024 && bt < UNITS.length - 1) return `${f(u)} / ${(t / 1024 ** (bt + 1)).toFixed(2)} ${UNITS[bt + 1]}`
-    return `${f(u)} / ${f(t)} ${UNITS[bt]}`
+  const unitOf = (n) => (n < 1 ? -1 : Math.min(Math.floor(Math.log(n) / Math.log(b)), UNITS.length - 1))
+  const uu = unitOf(u), ut = unitOf(t)
+  if (u >= 1 && t >= 1 && uu === ut) {
+    const f = (n, power) => (n / b ** power).toFixed(power === 0 ? 0 : 2)
+    if (Number(f(t, ut)) >= b && ut < UNITS.length - 1) return `${f(u, ut + 1)} / ${f(t, ut + 1)} ${UNITS[ut + 1]}`
+    return `${f(u, ut)} / ${f(t, ut)} ${UNITS[ut]}`
   }
-  const b = (n) => {
-    const i = unit(n)
+  const b1 = (n) => {
+    const i = unitOf(n)
     if (i < 0) return "0 B"
-    const v = n / 1024 ** i
+    const v = n / b ** i
     return `${v.toFixed(i === 0 ? 0 : v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${UNITS[i]}`
   }
-  return `${b(u)} / ${b(t)}`
+  return `${b1(u)} / ${b1(t)}`
 }
 const fleet = (await (await fetch(new URL('/api/nodes', URL_))).json()).nodes ?? []
 const cardsText = await js(`(() => {
@@ -104,12 +106,12 @@ const cardsText = await js(`(() => {
 let hit = 0
 const miss = []
 for (const n of fleet) {
-  const want = pair1024(n.month_used ?? (n.month_rx ?? 0) + (n.month_tx ?? 0), n.traffic_limit)
+  const want = pairBase(n.month_used ?? (n.month_rx ?? 0) + (n.month_tx ?? 0), n.traffic_limit, n.traffic_base ?? 1024)
   const text = cardsText?.[String(n.id)] ?? ''
   if (text.includes(want)) hit++
   else miss.push(`${n.id}: 期望「${want}」`)
 }
-check('★ 每台「已用 / 额度」= 1024 口径（与独立换算逐字相同）', hit === fleet.length && fleet.length > 0, `${hit}/${fleet.length}${miss.length ? ' · ' + miss.join('；') : ''}`)
+check('★ 每台「已用 / 额度」= 节点自己的口径（1000/1024 独立换算逐字相同）', hit === fleet.length && fleet.length > 0, `${hit}/${fleet.length}${miss.length ? ' · ' + miss.join('；') : ''}`)
 const bases = [...new Set(fleet.map((n) => n.traffic_base ?? 1024))].sort()
 console.log(`   这次读到的进制：${bases.join(' / ')}（全是 1024 时，卡片读数与适配前应当逐字相同）`)
 

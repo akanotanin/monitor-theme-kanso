@@ -2,7 +2,7 @@
 //
 // 用法：node tools/shot_preview.mjs [baseUrl] [outPath] [width] [height] [DPR]
 //   node tools/shot_preview.mjs http://127.0.0.1:28081 preview-light.png 1440 810 2
-// ★preview.png 是面板卡片的「角色封面」（tools/preview-cover.mjs 出图、随进发布包），别拿截图盖掉它。
+// ★preview.png 是面板卡片的「封面」（2026-12-31 起＝纸面 + 真卡叠放的编辑式封面，tools/preview-cover.mjs 出图、随进发布包），别拿截图盖掉它。
 //
 // 为什么要有它（而不是直接 Page.captureScreenshot）：
 //   1. 数字滚动动画进行中 element.textContent 本身就是 # % & A 之类字符，截进去是乱码图 —

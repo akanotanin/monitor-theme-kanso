@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Country, deployed, offlineSeconds } from "@/components/NodeCard"
 import { api, type Node } from "@/lib/api"
 import {
-  axisBytes, axisTop, baseOf, bytes, despike, cpuName, osName, rate, uptime,
+  axisBytes, axisTop, baseOf, bytes, despike, cpuName, osName, percent, rate, uptime,
 } from "@/lib/format"
 import { rangesFor } from "@/lib/ranges"
 
@@ -104,7 +104,7 @@ const TABS = [
  * `fill`：图那一层改成「吃掉卡里剩下的高度」（网络延迟那一块：整卡被钉在一屏以内，图 `flex-1`），
  * 默认那档仍是写死的 `h-40`（Recharts 的 ResponsiveContainer 需要一个有尺寸的父亲，别让它自己去猜）。
  */
-function Panel({ title, children, fill = false }: { title: string; children: React.ReactNode; fill?: boolean }) {
+function Panel({ title, meta, children, fill = false }: { title: string; meta?: React.ReactNode; children: React.ReactNode; fill?: boolean }) {
   return (
     <section
       className={
@@ -115,12 +115,28 @@ function Panel({ title, children, fill = false }: { title: string; children: Rea
       }
     >
       {/* ★层级：节点名是 h2，面板标题就该是 h3。原来写死 h4，列表页 h1 → 卡片 h3、
-          详情页 h2 → h4 都是跳级（2026-10-20 审出，axe 的 heading-order）。 */}
-      <h3 className="mb-2 shrink-0 text-xs font-medium text-muted-foreground">{title}</h3>
+          详情页 h2 → h4 都是跳级（2026-10-20 审出，axe 的 heading-order）。
+          卡头右侧的 `meta` 是这一格的**当前读数**（2026-12-31）：与标题同一行、右对齐，
+          数值用 tabular-nums，颜色小圆点跟图里那条线同色 —— 一眼能对上线与数。 */}
+      <div className="mb-2 flex min-h-5 shrink-0 items-center justify-between gap-3">
+        <h3 className="truncate text-xs font-medium leading-5 text-muted-foreground">{title}</h3>
+        {meta ? <div className="flex shrink-0 items-center gap-3">{meta}</div> : null}
+      </div>
       <div className={fill ? "min-h-0 w-full flex-1 text-muted-foreground" : "h-40 w-full text-muted-foreground"}>
         {children}
       </div>
     </section>
+  )
+}
+
+/** 卡头右侧的一枚当前读数：小色点（与线条同色）+ 可选短标签 + 数值。 */
+function Reading({ color, label, value }: { color: string; label?: string; value: string }) {
+  return (
+    <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+      <span aria-hidden="true" className="inline-block size-1.5 shrink-0 self-center rounded-full" style={{ background: color }} />
+      {label ? <span className="text-[11px] text-muted-foreground">{label}</span> : null}
+      <span className="text-[13px] font-semibold tabular-nums tracking-tight text-foreground">{value}</span>
+    </span>
   )
 }
 
@@ -212,7 +228,7 @@ function Fact({ label, value, title }: { label: string; value?: string | number 
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="truncate text-sm" title={title ?? (typeof value === "string" ? value : undefined)}>{value}</dd>
+      <dd className="truncate text-sm font-medium tabular-nums" title={title ?? (typeof value === "string" ? value : undefined)}>{value}</dd>
     </div>
   )
 }
@@ -470,6 +486,20 @@ export function NodeDetail({ node, historyDays }: {
   // 挂在同一行的另一列上（`l<id>`），得连行一起拿到。
   const rowByTs = useMemo(() => new Map(pingRows.map((row) => [row.ts, row])), [pingRows])
 
+  // 六张资源卡卡头右侧的当前读数（2026-12-31 设计）：与列表卡同一口径、读实时 `m`；
+  // 缺字段（离线 / 老 hub）返回 null，那一格就不画右侧读数，不拿 0 冒充。百分比照列表卡的
+  // 两位小数，传输速率走同一支 `rate()`，颜色取各图系列的那一档 `--chart-*`。
+  const reading = {
+    cpu: typeof m?.cpu === "number" ? `${m.cpu.toFixed(2)}%` : null,
+    mem: typeof m?.mem_used === "number" && memTotal > 0 ? `${percent(m.mem_used, memTotal).toFixed(2)}%` : null,
+    disk: typeof m?.disk_used === "number" && diskTotal > 0 ? `${percent(m.disk_used, diskTotal).toFixed(2)}%` : null,
+    procs: typeof m?.procs === "number" ? String(m.procs) : null,
+    rx: typeof m?.net_rx === "number" ? rate(m.net_rx) : null,
+    tx: typeof m?.net_tx === "number" ? rate(m.net_tx) : null,
+    tcp: typeof m?.tcp === "number" ? String(m.tcp) : null,
+    udp: typeof m?.udp === "number" ? String(m.udp) : null,
+  }
+
   return (
     <div className="space-y-4">
       {/* 旗子在前、名字在后，与卡片上的次序一致。状态徽章与 agent 版本不在这行：
@@ -478,7 +508,7 @@ export function NodeDetail({ node, historyDays }: {
             详情页标题行只留旗子与名字。 */}
       <div className="flex items-center gap-2">
         <Country node={node} />
-        <h2 className="truncate text-lg font-semibold tracking-tight">{node.name}</h2>
+        <h2 className="truncate text-xl font-semibold tracking-tight">{node.name}</h2>
       </div>
 
       {/* One flat row of facts: what is left after the traffic figures moved
@@ -529,7 +559,7 @@ export function NodeDetail({ node, historyDays }: {
         <Fact label="在线时间" value={onlineFor(node)} />
       </dl>
 
-      <div className="space-y-2 border-t border-border/70 pt-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/70 pt-4">
         <div className="flex gap-1">
           {TABS.map((t) => (
             <Tab key={t.key} active={tab === t.key} onClick={() => chooseTab(t.key)}>
@@ -537,7 +567,7 @@ export function NodeDetail({ node, historyDays }: {
             </Tab>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:ml-auto">
           <div className="flex gap-1">
             {RANGES_FOR[tab].map((r) => (
               <Tab
@@ -686,7 +716,15 @@ export function NodeDetail({ node, historyDays }: {
               其后 进程 / CPU / 内存 / 硬盘（进程卡 2026-10-30 加、照站长要求排在 CPU 之前）。 */}
           {/* A rate has no total to be a fraction of, so this one climbs the
               ladder like CPU rather than pinning to a capacity. */}
-          <Panel title="网络速率">
+          <Panel
+            title="网络速率"
+            meta={reading.rx && reading.tx ? (
+              <>
+                <Reading color="var(--ok)" label="下行" value={reading.rx} />
+                <Reading color="var(--chart-2)" label="上行" value={reading.tx} />
+              </>
+            ) : undefined}
+          >
             <TimeChart
               rows={metricRows}
               series={RATE_SERIES}
@@ -703,7 +741,15 @@ export function NodeDetail({ node, historyDays }: {
               （TCP 蓝 / UDP 粉）。数据就在同一次历史指标（metrics）响应的 `tcp / udp` 两列里
               （hub 1.4.x 的 metrics 桶实测带这两个键）。口径与其余几张同款、
               只是不填面积：连接数是计数，不是「占了多少容量」。 */}
-          <Panel title="TCP / UDP 连接">
+          <Panel
+            title="TCP / UDP 连接"
+            meta={reading.tcp && reading.udp ? (
+              <>
+                <Reading color="var(--chart-1)" label="TCP" value={reading.tcp} />
+                <Reading color="var(--chart-9)" label="UDP" value={reading.udp} />
+              </>
+            ) : undefined}
+          >
             <TimeChart
               rows={metricRows}
               series={CONN_SERIES}
@@ -716,7 +762,7 @@ export function NodeDetail({ node, historyDays }: {
           {/* ★2026-10-30 与 rakugaki 1.20.0 同轮新增：进程总数走势。hub 只上报进程**数**
               （`procs`），没有逐进程的列表 —— 所以这张画的是条数，口径与「TCP / UDP 连接」同款：
               计数不填面积、轴顶取窗口峰值并补到 4 的倍数。标题右端就是当前值。 */}
-          <Panel title={m && typeof m.procs === "number" ? `进程 · ${m.procs}` : "进程"}>
+          <Panel title="进程" meta={reading.procs ? <Reading color="var(--chart-8)" value={reading.procs} /> : undefined}>
             <TimeChart
               rows={metricRows}
               series={PROCS_SERIES}
@@ -726,7 +772,7 @@ export function NodeDetail({ node, historyDays }: {
             />
           </Panel>
 
-          <Panel title="CPU">
+          <Panel title="CPU" meta={reading.cpu ? <Reading color="var(--chart-1)" value={reading.cpu} /> : undefined}>
             <TimeChart
               rows={metricRows}
               series={CPU_SERIES}
@@ -743,7 +789,10 @@ export function NodeDetail({ node, historyDays }: {
               own maximum, which is what an area chart does by default, puts
               127 MB of a 457 MB box at the top of the panel. The size is in the
               title because the axis top is claiming it. */}
-          <Panel title={memTotal > 0 ? `内存 · ${bytes(memTotal)}` : "内存"}>
+          <Panel
+            title={memTotal > 0 ? `内存 · ${bytes(memTotal)}` : "内存"}
+            meta={reading.mem ? <Reading color="var(--chart-4)" value={reading.mem} /> : undefined}
+          >
             {memTotal > 0 ? (
               <TimeChart
                 rows={metricRows}
@@ -764,7 +813,10 @@ export function NodeDetail({ node, historyDays }: {
           {/* The disk it is filling, for the same reason as memory: a node
               using 2.7% of its disk draws along the top of the panel when the
               axis tracks the window's own maximum. */}
-          <Panel title={diskTotal > 0 ? `硬盘 · ${bytes(diskTotal)}` : "硬盘"}>
+          <Panel
+            title={diskTotal > 0 ? `硬盘 · ${bytes(diskTotal)}` : "硬盘"}
+            meta={reading.disk ? <Reading color="var(--chart-3)" value={reading.disk} /> : undefined}
+          >
             {diskTotal > 0 ? (
               <TimeChart
                 rows={metricRows}

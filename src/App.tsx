@@ -71,15 +71,17 @@ function DetailSkeleton({ hasConnections = false }: { hasConnections?: boolean }
         ))}
       </div>
 
-      <div className="space-y-2 border-t pt-4">
+      {/* 与真实页同形（2026-12-31 起页签与量程并成一条工具栏）：桌面一行、窄屏自动折成两行；
+          骨架也走 flex-wrap，否则桌面骨架会比真页高出一行量程（32px）——verify_detail_preload 照得出来。 */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-4">
         <div className="flex gap-1">
           <Skeleton className="h-6 w-12" />
           <Skeleton className="h-6 w-16" />
         </div>
-        <div className="flex gap-1">
-          <Skeleton className="h-6 w-16" />
-          <Skeleton className="h-6 w-16" />
-          <Skeleton className="h-6 w-16" />
+        <div className="flex gap-1 sm:ml-auto">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-6 w-14" />
+          ))}
         </div>
       </div>
       {/* 六张资源图（2026-10-30 起加「进程」、两列三排）：整页详情的默认页签就是它，所以骨架照它的高度来。
@@ -89,10 +91,11 @@ function DetailSkeleton({ hasConnections = false }: { hasConnections?: boolean }
       <div className="grid gap-5 lg:grid-cols-2">
         {[0, 1, 2, 3, 4, 5].map((i) => (
           // 每块都照**白卡**摆（正文里的 Panel 2026-10-15 起就是卡）：
-          // 卡壳 = rounded-2xl + 1px 描边 + px-4 py-3，里面 h4(16+mb8) + h-40 图，
-          // 合计 12+24+160+12+2 = 210px。高度不硬编码，跟着这几层自己长——改卡壳时两边一起改。
+          // 卡壳 = rounded-2xl + 1px 描边 + px-4 py-3，里面 卡头（h-5 + mb-2，2026-12-31 起
+          // 带右侧当前读数、行高 20）+ h-40 图，合计 12+28+160+12+2 = 214px。高度不硬编码，
+          // 跟着这几层自己长——改卡壳时两边一起改。
           <div key={i} className="rounded-2xl border bg-card px-4 py-3 shadow-lg shadow-border/60 dark:shadow-none">
-            <Skeleton className="mb-2 h-4 w-16" />
+            <Skeleton className="mb-2 h-5 w-16" />
             <Skeleton className="h-40 w-full" />
           </div>
         ))}
@@ -468,15 +471,17 @@ export default function App() {
           —— 为手机改的东西不落到电脑端，桌面维持原样。
           （2026-10-12：站上短暂加过一枚「更新于 N 秒前」的数据年龄行，当天按站长要求撤掉 ——
            页脚回到这一行署名的最简形态。）
-          「Kanso」那截点开去本主题的源码仓库 —— 新标签页打开，别把访客从状态页带走
+          「KENSO」那截点开去本主题的源码仓库 —— 新标签页打开，别把访客从状态页带走
           （链接地址与 theme.json 的 url 是同一个，见上面的 REPO_URL）。
+          署名字标：**KENSO / MONITOR**（2026-12-31 三版）—— 一行不显眼的小字：全大写、
+          10.5px、字重 400、字距 0.22em、muted-foreground；不加粗不加深，也不加引线；
+          整串仍是源码仓库链接，悬停转前景色（不画下划线）；末尾字距用负 margin 抵消。
           样式见 index.css 的 .theme-credit。 */}
       <footer className="mx-auto mt-2 w-full max-w-[1080px] border-t px-4 pb-5 pt-4 sm:mt-0 sm:border-t-0 sm:px-6 sm:pb-5 sm:pt-1">
         <p className="theme-credit text-center sm:pr-3 sm:text-right">
-          Theme:{" "}
           {/* ★REPO_URL 是常量（非空），原来那个三元里的 else 分支永远走不到 —— 2026-10-18 删。 */}
-          <a href={REPO_URL} target="_blank" rel="noreferrer">
-            Kanso
+          <a href={REPO_URL} target="_blank" rel="noreferrer" aria-label="Kenso · Monitor 主题源码仓库" title="Kenso — Monitor 探针主题 · 查看源码">
+            <span className="credit-mark">KENSO / MONITOR</span>
           </a>
         </p>
       </footer>

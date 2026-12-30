@@ -1,4 +1,4 @@
-// 页脚署名的验收：右下角那行「Theme: Kanso」在不在、位置对不对、够不够「浅」。
+// 页脚署名的验收：右下角那行「KENSO / MONITOR」在不在、位置对不对、够不够「浅」。
 //
 // 用法：node tools/verify_footer_credit.mjs [baseUrl]
 //   不给 baseUrl：本机起静态服务器伺服 dist/ + 桩 /api/*（不经隧道，判据只由代码决定）。
@@ -9,7 +9,7 @@
 //   FOOTER_WAIT_MS    每一步等页面安静的时长（默认 2500，经隧道打真站时给大些）。
 //
 // 判据都是「形状」而不是具体色值：
-//   ① 署名在、文案逐字、链接指向源码仓库（新标签页 + noreferrer、锚文本是「Kanso」）；
+//   ① 署名在、字标是 KENSO / MONITOR（10.5px / 400 / 字距 .22em、无引线）、链接指向源码仓库；
 //   ② 位置：贴着主内容的右沿、排在正文之后 —— 内容比一屏短时整个署名落在视口右下角；
 //   ③ 「浅」用对比度说话：把颜色按 opacity 合成到页面底色上量 WCAG 对比度，
 //      必须低于顶栏站名（= 比正文浅），但仍 ≥ 1.6（看得见，不是隐形字）；
@@ -145,6 +145,19 @@ const MEASURE = `(() => {
     target: link ? link.getAttribute('target') : null,
     rel: link ? link.getAttribute('rel') : null,
     linkInside: !!(credit && link && credit.contains(link)),
+    ariaLabel: link ? link.getAttribute('aria-label') : null,
+    title: link ? link.getAttribute('title') : null,
+    // 字标样式（2026-12-31 三版）：一行不显眼的 KENSO / MONITOR —— 全大写 10.5px / 400 /
+    // 字距 .22em / muted-foreground（不加粗不加深、无引线），末尾字距用负 margin 抵消。
+    wordmark: (() => {
+      if (!link) return null
+      const a = getComputedStyle(link)
+      const markEl = link.querySelector('.credit-mark')
+      const ms = markEl ? getComputedStyle(markEl) : null
+      return { display: a.display, fontSize: parseFloat(a.fontSize), textTransform: a.textTransform,
+        mark: ms ? { text: markEl.textContent, weight: ms.fontWeight, spacing: parseFloat(ms.letterSpacing) || 0, marginRight: parseFloat(ms.marginRight) || 0 } : null,
+        rule: link.querySelector('.credit-rule') ? true : false }
+    })(),
     credit: of(credit),
     creditText,
     siteName: of(siteName),
@@ -209,10 +222,21 @@ const goto = async (path, { w, h, dark, mobile = false }) => {
 const common = (m, where) => {
   check(`${where}：右下角那行署名在`, m.exists && !!m.credit && m.credit.display !== 'none' && m.credit.visibility === 'visible' && m.credit.rect.h > 0,
     m.credit ? `${m.credit.rect.w}×${m.credit.rect.h} @ ${m.credit.rect.x},${m.credit.rect.y}` : '找不到 .theme-credit')
-  check(`${where}：文案逐字是「Theme: Kanso」`, m.text === 'Theme: Kanso', `实际=${JSON.stringify(m.text)}`)
-  check(`${where}：链接指向源码仓库、新标签页、锚文本是「Kanso」`,
-    m.href === REPO_URL && m.target === '_blank' && (m.rel || '').includes('noreferrer') && m.linkText === 'Kanso' && m.linkInside,
-    `href=${m.href} target=${m.target} rel=${m.rel} 锚文本=${JSON.stringify(m.linkText)}`)
+  check(`${where}：字标是「KENSO / MONITOR」`, m.text === 'KENSO / MONITOR', `实际=${JSON.stringify(m.text)}`)
+  check(`${where}：链接指向源码仓库、新标签页、锚文本是 KENSO / MONITOR、aria-label 可读`,
+    m.href === REPO_URL && m.target === '_blank' && (m.rel || '').includes('noreferrer') && m.linkText === 'KENSO / MONITOR' && m.linkInside
+      && /Kenso/.test(m.ariaLabel || '') && /Monitor/i.test(m.ariaLabel || '') && /Kenso/.test(m.title || ''),
+    `href=${m.href} target=${m.target} rel=${m.rel} 锚文本=${JSON.stringify(m.linkText)} aria=${JSON.stringify(m.ariaLabel)} title=${JSON.stringify(m.title)}`)
+  // 字标版式（2026-12-31 三版）：一行不显眼的小字 —— 全大写 10.5px、字重 400（不加重）、
+  // 字距 0.22em、muted 色继承自段落；末尾负 margin 抵消末字距；无引线（不添任何装饰元素）。
+  const wm = m.wordmark
+  const wmOk = !!wm && wm.display === 'inline-flex' && Math.abs(wm.fontSize - 10.5) < 0.1 && wm.textTransform === 'uppercase'
+    && wm.mark?.text === 'KENSO / MONITOR' && wm.mark.weight === '400'
+    && Math.abs(wm.mark.spacing - 0.22 * 10.5) < 0.25 && Math.abs(wm.mark.marginRight + 0.22 * 10.5) < 0.25
+    && wm.rule === false
+  check(`${where}：字标=全大写 10.5px / 400 / 字距 .22em / muted、无引线`,
+    wmOk,
+    wm ? `display=${wm.display} size=${wm.fontSize} transform=${wm.textTransform} | mark=${JSON.stringify(wm.mark)} | rule=${wm.rule}` : 'wordmark=null')
   // 对齐：桌面（≥640px）右对齐到主内容右沿；窄屏**居中** —— 2026-10-07 站长说手机上看
   // 右下角那行「位置不好看」（一行孤零零的灰字、左边整片空着，像水印），改成居中之后才像页脚。
   // 判据仍是「形状」：居中断左右留白对称（文字中线 ≈ 主内容中线），不判具体坐标。

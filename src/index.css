@@ -218,8 +218,9 @@
   .card-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* 页脚署名（右下角那行）：比正文的弱化色再淡一档，只作署名，不跟页面里的读数抢注意力；
-   「Kanso」那截是本主题的源码仓库链接（地址见 App.tsx 的 REPO_URL），悬停才出下划线。 */
+/* 页脚署名（右下角那行）：一行不显眼的小字 **KENSO / MONITOR**（2026-12-31 三版）。
+   全大写、10.5px、字重 400、字距 0.22em、muted-foreground —— 不加粗、不加深、不加引线；
+   整串是同一个链接，悬停转前景色；末尾字距用负 margin 抵消，视觉右沿贴齐内容右沿。 */
 /* 顶栏那条图标带（.header-tools）：装不下时横向滑动（这套做法与 1.0.0 起已删的分组标签行同源）。
    滑动条藏起来 —— 它长在 sticky 顶栏里、又只在窄窗口才出现，露出来就是一条横杠；
    「还能滑」的提示由露一半的那枚图标给。 */
@@ -234,8 +235,20 @@
      暗色 4.02:1 —— 都过不了小字的 4.5:1。`--muted-foreground` 本身就是「比正文弱一档」的那支灰
      （亮 4.6:1 / 暗 8.9:1），署名要弱就弱在它，别再压一层透明度。 */
 }
-.theme-credit a { color: inherit; text-decoration: none; }
-.theme-credit a:hover { text-decoration: underline; }
+.theme-credit a {
+  display: inline-flex;
+  align-items: baseline;
+  color: inherit;
+  text-decoration: none;
+  font-size: 10.5px;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+.theme-credit a:hover { color: var(--foreground); }
+.theme-credit a:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; border-radius: 2px; }
+.credit-mark { font-weight: 400; letter-spacing: 0.22em; margin-right: -0.22em; }
 
 /* 触屏命中区：**外观一点不动，只把可点范围往外撑**。
    手指比鼠标粗 —— Apple 的通行线是 44×44，WCAG 2.2 的硬线（2.5.8）是 24×24。

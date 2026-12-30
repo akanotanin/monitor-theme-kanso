@@ -2,7 +2,7 @@
 
 
 
-![kanso](preview.png?v=9)
+![kanso](preview.png?v=10)
 
 基于上游默认主题 `monitor-theme-default` v1.1.0 改造。纯静态前端，只读 hub 的公开接口；国旗与图标资源都自带，不连任何外部服务。
 

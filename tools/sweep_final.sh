@@ -10,7 +10,7 @@ OUT="shots/sweep-final.txt"
 export FARM_PORT=5899 ICON_PORT=5898
 for t in verify_appearance verify_icons verify_touch_targets verify_footer_credit \
          verify_detail_charts verify_title verify_farm_entry \
-         verify_card_form \
+         verify_card_form verify_flags \
          verify_latency_min_span verify_detail_remarks verify_detail_preload \
          verify_offline_last verify_offline_time verify_visibility verify_hub141 \
          verify_sparse_payload; do

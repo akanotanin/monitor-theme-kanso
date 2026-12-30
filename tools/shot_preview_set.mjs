@@ -5,8 +5,9 @@
 // ★手机档口径＝430×1400@2（2026-10-25 起）：手机档的卡片是**铺满可用宽度**的，430 是常见手机宽度、
 //   拍出来与真机一致。更早的 585×1500@2 是配「单列卡片也固定 336」那一版定的 —— 那一档已经被站长
 //   否掉（「电脑固定、手机照旧」），585 宽现在会拍成「336 卡居中、两侧一百多像素白边」的平板相。
-// ★preview.png 不在这里：1.6.1 起它是「角色封面」（tools/preview-cover.mjs 出图、随进发布包、也是
-//   README 顶部大图），与本套截图分工不同 —— 这个工具不许覆写它（三件套的亮色那张叫 preview-light.png）。
+// ★preview.png 不在这里：它是「编辑式封面」（2026-12-31 起：纸面 + 真卡叠放，tools/preview-cover.mjs
+//   出图、随进发布包、也是 README 顶部大图），与本套截图分工不同 —— 这个工具不许覆写它
+//   （三件套的亮色那张叫 preview-light.png）。
 // 自起桩服务（tools/preview-nodes.json 的中性节点）→ 逐张调用 shot_preview.mjs → 关服务。
 // 数据来源必须中性：这三张会公开发在 GitHub 上，不许带真实机器名 / 金额（见 shot_preview.mjs 头部）。
 // 用法：cd <repo> && node tools/shot_preview_set.mjs（先 npm run build）
